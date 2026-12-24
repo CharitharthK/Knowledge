@@ -368,8 +368,22 @@ loadDone();
 syncTop();
 if(!enforceLocks){const fb=$('#focusBtn');fb.classList.add('free');fb.innerHTML='<span class="lk">🔓</span>Free';}
 layout();
-requestAnimationFrame(()=>{layout(); syncTop(); refreshDone(); refreshChecks(); updateLocks(); setTimeout(fit,60);});
+requestAnimationFrame(()=>{layout(); syncTop(); refreshDone(); refreshChecks(); updateLocks(); setTimeout(()=>{
+  fit();
+  const focusKey=new URL(location.href).searchParams.get('focus');
+  if(focusKey && (topics[focusKey]||leaves[focusKey])) navTo(focusKey);
+},60);});
 updateProg();
+
+/* Show Story Mode button if this hub has a story walkthrough */
+fetch('data/stories/index.json',{cache:'no-cache'})
+  .then(r=>r.ok?r.json():[])
+  .then(ids=>{
+    if(Array.isArray(ids)&&ids.includes(TOPIC)){
+      const sb=$('#storyBtn');
+      if(sb){sb.href='story.html?topic='+encodeURIComponent(TOPIC);sb.hidden=false;}
+    }
+  }).catch(()=>{});
 
   }
   window.TOPIC=TOPIC;

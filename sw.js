@@ -1,12 +1,15 @@
 // Knowledge Hub — Service Worker (cache-first with network fallback)
-const CACHE_NAME = 'knowledge-v2';
+const CACHE_NAME = 'knowledge-v3';
 const ASSETS = [
   './',
   'index.html',
   'hub.html',
+  'story.html',
   'assets/index.css',
   'assets/hub.css',
   'assets/hub.js',
+  'assets/story.css',
+  'assets/story.js',
   'assets/icon.png',
   'assets/fonts/inter-400.ttf',
   'assets/fonts/inter-500.ttf',
@@ -21,6 +24,9 @@ const ASSETS = [
   'data/index.json',
   'data/ml.json',
   'data/ai-eng.json',
+  'data/system-design.json',
+  'data/stories/index.json',
+  'data/stories/system-design.json',
   'manifest.webmanifest'
 ];
 
