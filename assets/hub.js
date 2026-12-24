@@ -3,6 +3,19 @@
 (function(){
   var sc=document.currentScript;
   var TOPIC=new URL(location.href).searchParams.get('topic')||(sc&&sc.dataset.default)||'ml';
+  /* Reveal Map | Story switcher immediately when this hub has a story walkthrough */
+  var storyReady=fetch('data/stories/index.json',{cache:'no-cache'})
+    .then(function(r){return r.ok?r.json():[];})
+    .then(function(ids){
+      if(Array.isArray(ids)&&ids.includes(TOPIC)){
+        var ms=document.getElementById('modeSwitch');
+        var sl=document.getElementById('storyLink');
+        if(sl)sl.href='story.html?topic='+encodeURIComponent(TOPIC);
+        if(ms)ms.hidden=false;
+        return true;
+      }
+      return false;
+    }).catch(function(){return false;});
   fetch('data/'+TOPIC+'.json',{cache:'no-cache'})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
     .then(function(D){boot(D);})
@@ -375,15 +388,7 @@ requestAnimationFrame(()=>{layout(); syncTop(); refreshDone(); refreshChecks(); 
 },60);});
 updateProg();
 
-/* Show Story Mode button if this hub has a story walkthrough */
-fetch('data/stories/index.json',{cache:'no-cache'})
-  .then(r=>r.ok?r.json():[])
-  .then(ids=>{
-    if(Array.isArray(ids)&&ids.includes(TOPIC)){
-      const sb=$('#storyBtn');
-      if(sb){sb.href='story.html?topic='+encodeURIComponent(TOPIC);sb.hidden=false;}
-    }
-  }).catch(()=>{});
+storyReady.then(function(shown){ if(shown) syncTop(); });
 
   }
   window.TOPIC=TOPIC;
