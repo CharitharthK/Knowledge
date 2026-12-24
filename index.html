@@ -9,6 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Knowledge">
   <meta name="theme-color" content="#0A0E16">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="apple-touch-icon" href="assets/icon.png">
   <link rel="stylesheet" href="assets/index.css">
   <title>Knowledge · Hubs</title>
@@ -58,16 +59,21 @@
     // Progressively enhance: if fetch works (HTTP), replace static cards with live data
     if (location.protocol === 'file:') return; // static fallback is already fine
 
-    fetch('data/index.json')
-      .then(function (r) { return r.json(); })
-      .then(function (ids) {
+    Promise.all([
+      fetch('data/index.json').then(function (r) { return r.json(); }),
+      fetch('data/stories/index.json').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })
+    ])
+      .then(function (pair) {
+        var ids = pair[0];
+        var storySet = {};
+        (Array.isArray(pair[1]) ? pair[1] : []).forEach(function (sid) { storySet[sid] = true; });
         return Promise.all(ids.map(function (id) {
           return fetch('data/' + id + '.json')
             .then(function (r) { return r.json(); })
             .then(function (data) {
               var topicCount = Object.keys(data.topics || {}).length;
               var leafCount = Object.keys(data.leaves || {}).length;
-              return { id: id, meta: data.meta || {}, topicCount: topicCount, leafCount: leafCount };
+              return { id: id, meta: data.meta || {}, topicCount: topicCount, leafCount: leafCount, hasStory: !!storySet[id] };
             });
         }));
       })
@@ -77,12 +83,14 @@
           var badge = (hub.meta.id || hub.id).toUpperCase();
           var title = hub.meta.title || hub.id;
           var blurb = hub.meta.blurb || hub.meta.subtitle || '';
-          var card = document.createElement('a');
-          card.className = 'hub';
-          card.href = 'hub.html?topic=' + hub.id;
+          var card = document.createElement('article');
+          card.className = 'hub' + (hub.hasStory ? ' has-story' : '');
           card.innerHTML =
-            '<div class="hbadge">' + esc(badge) + '</div>' +
-            '<div class="htitle">' + esc(title) + '</div>' +
+            '<div class="htop">' +
+              '<div class="hbadge">' + esc(badge) + '</div>' +
+              (hub.hasStory ? '<a class="hstory" href="story.html?topic=' + encodeURIComponent(hub.id) + '">\u25b6 Story Mode</a>' : '') +
+            '</div>' +
+            '<div class="htitle"><a class="hlink" href="hub.html?topic=' + encodeURIComponent(hub.id) + '">' + esc(title) + '</a></div>' +
             '<div class="hblurb">' + esc(blurb) + '</div>' +
             '<div class="hmeta">' + hub.topicCount + ' topics \u00b7 ' + hub.leafCount + ' sub-topics</div>';
           grid.appendChild(card);

@@ -1,0 +1,1231 @@
+{
+  "meta": {
+    "id": "system-design",
+    "hubTitle": "System Design",
+    "storyTitle": "CraveSpin: 5 Users to 1,000,000",
+    "subtitle": "Every box is there because something broke.",
+    "appName": "CraveSpin",
+    "protagonist": "Sam",
+    "estimatedMinutes": 20
+  },
+  "whiteboardQuestions": [
+    {
+      "q": "1. Who uses it, and what is the core loop?",
+      "answer": "Hungry users spin for a nearby restaurant, browse food photos, and post reviews. Mostly reads (~50 reads for every 1 write)."
+    },
+    {
+      "q": "2. How big is the traffic and data?",
+      "answer": "Starts at 5 coworkers, peaks at 1M users during the 12:00 PM lunch rush (~15,000 req/sec). Tiny JSON rows plus 5 MB food photos."
+    },
+    {
+      "q": "3. What breaks first if we start with one server and one database?",
+      "answer": "App server CPU during lunch spikes, full-table scans on millions of restaurants, and single-machine disk/failover limits."
+    },
+    {
+      "q": "4. Which operations must be strictly accurate vs. eventually consistent?",
+      "answer": "Pro subscription payments need strict idempotency and strong consistency. Review counts, photo feeds, and nearby rankings can lag by a second."
+    },
+    {
+      "q": "5. What happens when a server, database, or third-party API fails?",
+      "answer": "Health checks drop dead servers, replicas fail over, queues buffer spikes, rate limiters block bots, and circuit breakers keep slow APIs from taking down the app."
+    }
+  ],
+  "cheatSheet": [
+    {
+      "chapterIndex": 0,
+      "problem": "Restarting the app server wiped all saved lunch spots",
+      "box": "Persistent Database (Postgres)",
+      "tradeoff": "Disk I/O is slower than RAM, and you now manage schemas and backups"
+    },
+    {
+      "chapterIndex": 1,
+      "problem": "Noon rush maxed one server's CPU; adding servers broke login sessions",
+      "box": "Load Balancer + Stateless Servers",
+      "tradeoff": "Extra network hop; session state must live outside app server memory"
+    },
+    {
+      "chapterIndex": 2,
+      "problem": "Full-table scans took 4.2s; 40k identical lunch queries melted the DB",
+      "box": "B-Tree Indexes + Shared Cache (Redis)",
+      "tradeoff": "Indexes slow down writes slightly; caches risk stale data (TTL / invalidation)"
+    },
+    {
+      "chapterIndex": 3,
+      "problem": "One DB was a single point of failure and hit write/storage ceilings",
+      "box": "Read Replicas + Sharding",
+      "tradeoff": "Replication lag (eventual consistency); cross-shard joins and rebalancing are hard"
+    },
+    {
+      "chapterIndex": 4,
+      "problem": "5 MB food photos bloated DB backups and loaded slowly across oceans",
+      "box": "Object Storage (S3) + CDN",
+      "tradeoff": "Cache invalidation at the edge when updating or deleting media"
+    },
+    {
+      "chapterIndex": 5,
+      "problem": "Resizing photos and emailing on the request path made 'Post' hang 6 seconds",
+      "box": "Message Queue + Async Workers",
+      "tradeoff": "Work finishes eventually, not instantly; you must monitor queue depth and dead letters"
+    },
+    {
+      "chapterIndex": 6,
+      "problem": "Flaky Wi-Fi retried a Pro upgrade and double-charged Maya $10",
+      "box": "Idempotency Keys",
+      "tradeoff": "Extra dedup table lookup + key expiration policy on write endpoints"
+    },
+    {
+      "chapterIndex": 7,
+      "problem": "One scraper bot fired 50k req/sec and starved real hungry users",
+      "box": "Rate Limiter (Token Bucket)",
+      "tradeoff": "Too strict blocks power users; distributed counters need shared state (Redis)"
+    },
+    {
+      "chapterIndex": 8,
+      "problem": "A slow Maps API hung every server thread and Sam found out on social media",
+      "box": "Timeouts, Circuit Breakers & Observability",
+      "tradeoff": "Requires thoughtful fallback UX and tuning alert thresholds to avoid alert fatigue"
+    }
+  ],
+  "boxGlossary": {
+    "client": {
+      "title": "Client (Browser / Phone)",
+      "addedIn": 0,
+      "why": "Sends HTTP requests after DNS resolves cravespin.app to an IP address.",
+      "mapKey": "t-networking-basics"
+    },
+    "dns": {
+      "title": "DNS",
+      "addedIn": 0,
+      "why": "Translates the human domain name (cravespin.app) into the server's IP address.",
+      "mapKey": "l-dns"
+    },
+    "server": {
+      "title": "Stateless App Servers",
+      "addedIn": 1,
+      "why": "Runs business logic without storing user sessions in RAM, so any server can handle any request and scale horizontally.",
+      "mapKey": "l-horizontal-scaling"
+    },
+    "lb": {
+      "title": "Load Balancer",
+      "addedIn": 1,
+      "why": "Spreads incoming traffic across healthy app servers and automatically stops routing to crashed ones.",
+      "mapKey": "t-load-balancing"
+    },
+    "db": {
+      "title": "Primary Database (Leader)",
+      "addedIn": 0,
+      "why": "Persists restaurants, reviews, and accounts on disk so data survives restarts — indexed for fast lookups.",
+      "mapKey": "t-databases-sd"
+    },
+    "cache": {
+      "title": "Shared Cache (Redis)",
+      "addedIn": 2,
+      "why": "Serves hot lunch queries and sessions from RAM in ~2 ms so 95% of reads never touch Postgres.",
+      "mapKey": "t-caching"
+    },
+    "replica": {
+      "title": "Read Replicas & Shards",
+      "addedIn": 3,
+      "why": "Replicas absorb read load and provide failover; sharding splits data by region when writes outgrow one machine.",
+      "mapKey": "l-replication"
+    },
+    "storage": {
+      "title": "Object Storage (S3)",
+      "addedIn": 4,
+      "why": "Stores large food photos cheaply and durably outside the database, leaving only tiny URLs in Postgres.",
+      "mapKey": "t-object-storage-sd"
+    },
+    "cdn": {
+      "title": "CDN Edge Network",
+      "addedIn": 4,
+      "why": "Caches food photos at edge servers near Tokyo, London, and Austin so images load in ~25 ms instead of crossing oceans.",
+      "mapKey": "t-cdn"
+    },
+    "queue": {
+      "title": "Message Queue",
+      "addedIn": 5,
+      "why": "Decouples slow background work (thumbnails, emails, spam checks) from the user's HTTP request and absorbs traffic bursts.",
+      "mapKey": "t-messaging-sd"
+    },
+    "workers": {
+      "title": "Background Workers",
+      "addedIn": 5,
+      "why": "Pull jobs off the queue at a steady pace and scale independently from the user-facing API.",
+      "mapKey": "l-queues-sd"
+    },
+    "idempotency": {
+      "title": "Idempotency Store",
+      "addedIn": 6,
+      "why": "Remembers unique request keys for payments so retried requests return the original receipt instead of double-charging.",
+      "mapKey": "t-consistency"
+    },
+    "ratelimit": {
+      "title": "API Gateway & Rate Limiter",
+      "addedIn": 7,
+      "why": "Uses a Token Bucket to reject abusive bots with HTTP 429 before they can exhaust servers or databases.",
+      "mapKey": "t-rate-limiting"
+    },
+    "breaker": {
+      "title": "Circuit Breaker",
+      "addedIn": 8,
+      "why": "Detects when a third-party dependency (like Maps) is hanging and fails fast with a fallback instead of freezing every thread.",
+      "mapKey": "l-circuit-breaker"
+    },
+    "monitor": {
+      "title": "Observability (Metrics, Logs, Traces)",
+      "addedIn": 8,
+      "why": "Tracks latency, error rates, and traces end-to-end so alerts wake Sam up in 2 minutes instead of learning from angry users.",
+      "mapKey": "t-monitoring-sd"
+    }
+  },
+  "chapters": [
+    {
+      "id": "ch-01",
+      "num": "01",
+      "title": "One Request: Client, Server & Database",
+      "headline": "A Sunday side project for five hungry coworkers",
+      "scale": "5 users · 1 req/min",
+      "mapKeys": ["t-sd-intro", "t-networking-basics", "l-dns", "l-http", "t-databases-sd", "l-sql-vs-nosql"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "DNS is your contacts list, HTTP is the phone call, and the Database is the notebook that still exists after you hang up."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Start Simple",
+          "caption": "One phone, DNS lookup, one tiny server holding 20 lunch spots in RAM.",
+          "narrative": [
+            "Every noon, Sam and four coworkers waste 20 minutes arguing about lunch. On Sunday afternoon, Sam builds **CraveSpin**: tap one button, get a nearby restaurant.",
+            "Maya opens `cravespin.app`. Her phone asks **DNS** for the IP address, sends an `HTTP GET /spin` request to Sam's single server, and gets back `\"Ramen House\"` in 35 ms. Twenty lines of code, zero extra boxes."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "5", "tone": "neutral" },
+            { "label": "Latency", "value": "35 ms", "tone": "good" },
+            { "label": "Errors", "value": "0%", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "5 coworkers", "icon": "phone", "x": 130, "y": 210, "state": "normal" },
+              { "id": "dns", "glossaryId": "dns", "label": "DNS", "sub": "cravespin.app → IP", "icon": "globe", "x": 380, "y": 82, "state": "normal" },
+              { "id": "server", "glossaryId": "server", "label": "App Server", "sub": "20 spots in RAM", "icon": "server", "x": 580, "y": 210, "state": "normal" }
+            ],
+            "edges": [
+              { "from": "client", "to": "dns", "label": "1. Lookup IP", "flow": "normal", "dashed": true, "curve": -22 },
+              { "from": "client", "to": "server", "label": "2. GET /spin → Ramen House", "flow": "normal", "curve": 0 }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "Sam restarts the server to fix a typo — and wipes every restaurant his team added.",
+          "narrative": [
+            "On Tuesday, Sam's coworkers add 40 favorite taco trucks and Thai spots. Five minutes later, Sam notices a typo in a button label and restarts the server.",
+            "Boom. Everything vanishes. Because the restaurant list lived in **RAM** (process memory), restarting the process erased all state. Memory is fast, but it has amnesia."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "5", "tone": "neutral" },
+            { "label": "Saved Spots", "value": "0 (wiped!)", "tone": "bad" },
+            { "label": "Data Loss", "value": "100%", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "GET /spin", "icon": "phone", "x": 160, "y": 200, "state": "normal" },
+              { "id": "server", "glossaryId": "server", "label": "App Server", "sub": "Process restarted", "icon": "server", "x": 550, "y": 200, "state": "broken", "badge": "RAM WIPED" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "Where are our 40 spots?", "flow": "blocked", "curve": 0 }
+            ],
+            "callout": { "x": 550, "y": 100, "tone": "coral", "text": "Restart = empty array. RAM forgets everything!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Add a Database on disk. Now code and data live separately — restarts lose nothing.",
+          "narrative": [
+            "Sam adds our very first box: a **Database** (Postgres). The app server handles HTTP logic; the database persists rows safely to disk.",
+            "Now Sam can deploy 10 times a day and restart the server whenever he wants — Maya's taco trucks are still right where she left them. **Rule #1 of System Design**: separate compute from persistent storage."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "5", "tone": "neutral" },
+            { "label": "Latency", "value": "42 ms", "tone": "good" },
+            { "label": "Durability", "value": "Disk-backed", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "Browser / App", "icon": "phone", "x": 115, "y": 195, "state": "normal" },
+              { "id": "server", "glossaryId": "server", "label": "App Server", "sub": "HTTP + logic", "icon": "server", "x": 375, "y": 195, "state": "healthy" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Persistent disk", "icon": "db", "x": 635, "y": 195, "state": "new", "badge": "NEW" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "GET /spin", "flow": "normal" },
+              { "from": "server", "to": "db", "label": "SELECT spot", "flow": "fast" }
+            ],
+            "callout": { "x": 635, "y": 95, "tone": "mint", "text": "Survives crashes & deploys" }
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Why does separating the App Server from the Database matter even with only 5 users?",
+        "options": [
+          { "text": "Because HTTP cannot return JSON without a database", "correct": false, "explain": "An app server can return JSON directly from memory — the issue is durability, not JSON." },
+          { "text": "Because server restarts or crashes wipe RAM, while a database persists state to disk", "correct": true, "explain": "Exactly. Separating compute from storage lets you deploy, crash, or replace servers without losing user data." },
+          { "text": "Because DNS requires a database IP address", "correct": false, "explain": "DNS points clients to your web server (or load balancer), never directly to your database." }
+        ]
+      }
+    },
+    {
+      "id": "ch-02",
+      "num": "02",
+      "title": "Scaling Out: Load Balancers & Stateless Servers",
+      "headline": "CraveSpin hits Hacker News at 11:55 AM",
+      "scale": "5,000 users · 800 req/sec",
+      "mapKeys": ["t-scalability", "l-vertical-scaling", "l-horizontal-scaling", "t-load-balancing", "l-lb-algorithms", "l-health-checks"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "One cashier can only scan so fast (vertical scaling). Opening 4 checkout lanes with a host pointing people to the shortest line is a Load Balancer — as long as any cashier can check out any shopper (stateless)."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Growing Fast",
+          "caption": "One server handles 50 coworkers easily — until the link goes viral right before noon.",
+          "narrative": [
+            "Word spreads. Another floor at Sam's company joins, then a friend posts `cravespin.app` on Hacker News at 11:55 AM.",
+            "Right now, all traffic funnels into a single app server. At 50 users it hums along at 8% CPU. Five minutes later, 5,000 hungry engineers hit Spin at the exact same second."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "50 → 5,000", "tone": "warn" },
+            { "label": "CPU", "value": "12%", "tone": "good" },
+            { "label": "Servers", "value": "1", "tone": "neutral" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Users", "sub": "Growing traffic", "icon": "users", "x": 115, "y": 195, "state": "normal" },
+              { "id": "server", "glossaryId": "server", "label": "App Server #1", "sub": "4 vCPU · 8 GB", "icon": "server", "x": 380, "y": 195, "state": "normal" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Persistent disk", "icon": "db", "x": 640, "y": 195, "state": "normal" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "HTTP traffic", "flow": "normal" },
+              { "from": "server", "to": "db", "label": "SQL", "flow": "normal" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "100% CPU, 503 errors — and naively adding Server #2 breaks logins stored in Server #1's RAM.",
+          "narrative": [
+            "Server #1 hits **100% CPU** and starts dropping connections with `503 Service Unavailable`. Sam upgrades to a bigger machine (**vertical scaling**), which buys a week — until hardware ceilings and a single point of failure bite back.",
+            "So Sam boots 3 servers (**horizontal scaling**). New bug! Maya logs in on Server #1, her next click lands on Server #2, and Server #2 has no idea who she is because her session cookie lived in Server #1's local memory."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "5,000", "tone": "warn" },
+            { "label": "CPU", "value": "100%", "tone": "bad" },
+            { "label": "Errors", "value": "38% (503)", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "5,000 Users", "sub": "Noon rush!", "icon": "users", "x": 115, "y": 195, "state": "stressed" },
+              { "id": "server", "glossaryId": "server", "label": "App Server #1", "sub": "Sessions in RAM", "icon": "server", "x": 380, "y": 195, "state": "broken", "badge": "CPU 100%" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Waiting…", "icon": "db", "x": 640, "y": 195, "state": "normal" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "800 req/sec → 503", "flow": "burst" },
+              { "from": "server", "to": "db", "label": "Stalled", "flow": "blocked" }
+            ],
+            "callout": { "x": 380, "y": 90, "tone": "coral", "text": "Single server maxed out + single point of failure" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Put a Load Balancer in front of stateless servers. Move session state outside.",
+          "narrative": [
+            "Sam adds a **Load Balancer** in front of three **stateless app servers** and moves login sessions out of server RAM into shared storage (or signed tokens).",
+            "Now **any server can handle any user**. The Load Balancer splits traffic evenly and pings `/health` every few seconds — if Server #2 crashes at 2 AM, traffic silently shifts to #1 and #3 without a single user noticing."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "5,000", "tone": "good" },
+            { "label": "CPU / node", "value": "34%", "tone": "good" },
+            { "label": "Errors", "value": "0%", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 370",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "5,000 Users", "sub": "Noon rush", "icon": "users", "x": 92, "y": 195, "state": "normal" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Health checks", "icon": "lb", "x": 278, "y": 195, "state": "new", "badge": "NEW" },
+              { "id": "s1", "glossaryId": "server", "label": "App Server #1", "sub": "Stateless", "icon": "server", "x": 470, "y": 95, "state": "healthy" },
+              { "id": "s2", "glossaryId": "server", "label": "App Server #2", "sub": "Stateless", "icon": "server", "x": 470, "y": 195, "state": "healthy" },
+              { "id": "s3", "glossaryId": "server", "label": "App Server #3", "sub": "Stateless", "icon": "server", "x": 470, "y": 295, "state": "healthy" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Data + Sessions", "icon": "db", "x": 665, "y": 195, "state": "normal" }
+            ],
+            "edges": [
+              { "from": "client", "to": "lb", "label": "800 rps", "flow": "normal" },
+              { "from": "lb", "to": "s1", "flow": "fast" },
+              { "from": "lb", "to": "s2", "flow": "fast" },
+              { "from": "lb", "to": "s3", "flow": "fast" },
+              { "from": "s1", "to": "db", "flow": "normal" },
+              { "from": "s2", "to": "db", "flow": "normal" },
+              { "from": "s3", "to": "db", "flow": "normal" }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Why must app servers be stateless before horizontal scaling works cleanly?",
+        "options": [
+          { "text": "So any server behind the load balancer can handle any user's next request", "correct": true, "explain": "Yes! If a server crashes or scales in/out, no user session vanishes and the load balancer can route freely." },
+          { "text": "Because stateless servers don't need a database", "correct": false, "explain": "They still need a database or cache — 'stateless' simply means state lives *outside* the app server's local RAM." },
+          { "text": "Because load balancers cannot use TCP otherwise", "correct": false, "explain": "Load balancers speak TCP/HTTP fine either way, but sticky sessions make scaling and failover brittle." }
+        ]
+      }
+    },
+    {
+      "id": "ch-03",
+      "num": "03",
+      "title": "The 4-Second Spin: Indexes & Caching",
+      "headline": "App servers are bored, but Postgres is sweating bullets",
+      "scale": "50,000 users · 4,000 req/sec",
+      "mapKeys": ["l-indexing", "t-caching", "l-cache-strategies", "l-cache-invalidation", "l-distributed-cache"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "An Index is the alphabetized index at the back of a cookbook instead of reading all 500 pages. A Cache is sticky-noting the top 5 lunch spots right on your monitor."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Bottleneck Moves",
+          "caption": "App servers scale easily — which means every request now piles straight onto Postgres.",
+          "narrative": [
+            "Two months later, CraveSpin has **50,000 users** and **2,000,000 restaurants** nationwide. The stateless app servers are cruising at 25% CPU.",
+            "Yet users complain that spinning takes **4.2 seconds**. When you fix one bottleneck (compute), the next bottleneck immediately raises its hand: **the database**."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "50,000", "tone": "neutral" },
+            { "label": "Restaurants", "value": "2,000,000", "tone": "neutral" },
+            { "label": "Spin Latency", "value": "4,200 ms", "tone": "warn" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "50k Users", "sub": "4,000 req/sec", "icon": "users", "x": 100, "y": 190, "state": "normal" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Healthy", "icon": "lb", "x": 275, "y": 190, "state": "normal" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×4", "sub": "CPU 25%", "icon": "server", "stack": true, "x": 455, "y": 190, "state": "normal" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "2M rows · no index", "icon": "db", "x": 645, "y": 190, "state": "stressed", "badge": "SLOW" }
+            ],
+            "edges": [
+              { "from": "client", "to": "lb", "flow": "normal" },
+              { "from": "lb", "to": "servers", "flow": "normal" },
+              { "from": "servers", "to": "db", "label": "Full table scan!", "flow": "burst" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "Postgres scans all 2M rows per query — and 40,000 people keep asking the exact same question.",
+          "narrative": [
+            "Two problems stack up. First, `WHERE city = 'Austin' AND open = true` has **no index** — Postgres reads all 2,000,000 rows from disk on every single spin.",
+            "Second, even after adding an index, at 12:00 PM sharp **thousands of people in Austin** ask for the exact same nearby lunch list every second. Why make Postgres re-compute the same answer 4,000 times a second?"
+          ],
+          "metrics": [
+            { "label": "DB CPU", "value": "99%", "tone": "bad" },
+            { "label": "Spin Latency", "value": "4,200 ms", "tone": "bad" },
+            { "label": "Repeated Reads", "value": "95%", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "50k Users", "sub": "\"Lunch in Austin?\"", "icon": "users", "x": 100, "y": 190, "state": "stressed" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Routing fine", "icon": "lb", "x": 275, "y": 190, "state": "normal" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×4", "sub": "Waiting on DB", "icon": "server", "stack": true, "x": 455, "y": 190, "state": "stressed" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Scanning 2M rows", "icon": "db", "x": 645, "y": 190, "state": "broken", "badge": "CPU 99%" }
+            ],
+            "edges": [
+              { "from": "client", "to": "lb", "flow": "burst" },
+              { "from": "lb", "to": "servers", "flow": "burst" },
+              { "from": "servers", "to": "db", "label": "4,000 identical queries/s", "flow": "burst" }
+            ],
+            "callout": { "x": 645, "y": 88, "tone": "coral", "text": "Same query, 4,000×/sec, straight to disk!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Add a B-Tree Index (4,200ms → 15ms) and a shared Redis Cache (95% of reads never touch DB).",
+          "narrative": [
+            "First, Sam adds a **B-Tree index** on `(city, open)`. A cold query drops from **4,200 ms to 15 ms** because Postgres jumps straight to Austin rows instead of reading 2M records.",
+            "Second, Sam adds a shared **Redis Cache** (Cache-Aside pattern with a 5-minute **TTL**). App servers check Redis first: **95% hit in 2 ms**! Only the 5% cache misses reach Postgres. Database CPU plunges from 99% to 11%."
+          ],
+          "metrics": [
+            { "label": "Cache Hit Rate", "value": "95%", "tone": "good" },
+            { "label": "Spin Latency", "value": "12 ms", "tone": "good" },
+            { "label": "DB CPU", "value": "11%", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 370",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "50k Users", "sub": "4,000 req/sec", "icon": "users", "x": 92, "y": 200, "state": "normal" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Healthy", "icon": "lb", "x": 258, "y": 200, "state": "normal" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×4", "sub": "Check cache first", "icon": "server", "stack": true, "x": 438, "y": 200, "state": "healthy" },
+              { "id": "cache", "glossaryId": "cache", "label": "Redis Cache", "sub": "RAM · TTL 5m", "icon": "cache", "x": 635, "y": 115, "state": "new", "badge": "95% HIT" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Indexed (city)", "icon": "db", "x": 635, "y": 275, "state": "healthy", "badge": "INDEXED" }
+            ],
+            "edges": [
+              { "from": "client", "to": "lb", "flow": "normal" },
+              { "from": "lb", "to": "servers", "flow": "normal" },
+              { "from": "servers", "to": "cache", "label": "95% hit (2 ms)", "flow": "fast", "curve": -16 },
+              { "from": "servers", "to": "db", "label": "5% miss (15 ms)", "flow": "normal", "dashed": true, "curve": 16 }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Why do we set a TTL (time-to-live) on cached restaurant lists in Redis?",
+        "options": [
+          { "text": "Because Redis deletes keys automatically only if Postgres restarts", "correct": false, "explain": "Redis has no idea when Postgres restarts; TTL is controlled per key inside Redis." },
+          { "text": "So stale data (like a closed restaurant) expires and refreshes from the database", "correct": true, "explain": "Exactly. Caching trades a little freshness for huge speed — TTL bounds how stale a cached entry can ever get." },
+          { "text": "Because indexes stop working without a TTL", "correct": false, "explain": "Database indexes are completely independent of Redis TTLs." }
+        ]
+      }
+    },
+    {
+      "id": "ch-04",
+      "num": "04",
+      "title": "One Database Isn't Enough: Replicas & Sharding",
+      "headline": "The afternoon the database disk died at 12:10 PM",
+      "scale": "250,000 users · 8,000 req/sec",
+      "mapKeys": ["l-replication", "l-sharding", "l-partitioning", "t-cap-theorem", "l-eventual-consistency", "t-availability", "l-failover"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "Read Replicas are photocopies of a menu so 10 tables can read at once while one chef edits the master copy. Sharding is splitting the phonebook into A–M and N–Z because one binder got too heavy to lift."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Heavy Load",
+          "caption": "250k users, millions of reviews, analytics queries — all still leaning on ONE Postgres box.",
+          "narrative": [
+            "Even with 95% cache hits, 250,000 users generate heavy **cache misses, new reviews, ratings, and live search queries**.",
+            "Every single write and cache miss still goes to **one physical database server**. You can probably already guess what's about to go wrong."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "250,000", "tone": "neutral" },
+            { "label": "DB Disk", "value": "88% full", "tone": "warn" },
+            { "label": "DB Failover", "value": "None!", "tone": "warn" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×8", "sub": "Read + Write traffic", "icon": "server", "stack": true, "x": 150, "y": 190, "state": "normal" },
+              { "id": "cache", "glossaryId": "cache", "label": "Redis Cache", "sub": "Hot reads", "icon": "cache", "x": 410, "y": 100, "state": "normal" },
+              { "id": "db", "glossaryId": "db", "label": "Single Postgres", "sub": "All writes + misses", "icon": "db", "x": 580, "y": 215, "state": "stressed", "badge": "SPOF" }
+            ],
+            "edges": [
+              { "from": "servers", "to": "cache", "label": "Hits", "flow": "fast" },
+              { "from": "servers", "to": "db", "label": "Writes + misses", "flow": "burst" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "The single DB disk fails at 12:10 PM — total outage — and writes exceed one machine's ceiling.",
+          "narrative": [
+            "At 12:10 PM on Friday, the primary DB's SSD dies. All 8 app servers are healthy, Redis is healthy — and **CraveSpin is 100% down** because there is no standby copy.",
+            "Worse: once Sam restores from backup, peak write volume + terabytes of reviews push past what one machine can store or write alone."
+          ],
+          "metrics": [
+            { "label": "Availability", "value": "DOWN", "tone": "bad" },
+            { "label": "Write Queue", "value": "Backed up", "tone": "bad" },
+            { "label": "Failover Time", "value": "45 min manual", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×8", "sub": "Can't reach DB!", "icon": "server", "stack": true, "x": 170, "y": 195, "state": "stressed" },
+              { "id": "db", "glossaryId": "db", "label": "Single Postgres", "sub": "SSD hardware failure", "icon": "db", "x": 545, "y": 195, "state": "broken", "badge": "DISK DEAD" }
+            ],
+            "edges": [
+              { "from": "servers", "to": "db", "label": "Connection refused", "flow": "blocked" }
+            ],
+            "callout": { "x": 545, "y": 90, "tone": "coral", "text": "One database = one single point of failure!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Read Replicas scale reads + enable failover; Sharding splits writes & data across machines.",
+          "narrative": [
+            "Step 1: **Leader + Read Replicas**. All writes hit the Leader, which streams changes to Read Replicas. Reads spread across replicas, and if the Leader dies, a replica gets promoted automatically. *(Trade-off: milliseconds of **replication lag** = eventual consistency.)*",
+            "Step 2 (when even one Leader can't handle writes or storage): **Sharding**. Split data by a shard key like `region_id` (Shard A: West, Shard B: East). Only shard when you truly must — cross-shard joins and rebalancing are real pain!"
+          ],
+          "metrics": [
+            { "label": "Availability", "value": "99.99%", "tone": "good" },
+            { "label": "Read Capacity", "value": "3× scaled", "tone": "good" },
+            { "label": "Replica Lag", "value": "~20 ms", "tone": "neutral" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 380",
+            "nodes": [
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×8", "sub": "Route W / R", "icon": "server", "stack": true, "x": 115, "y": 195, "state": "healthy" },
+              { "id": "leader", "glossaryId": "db", "label": "Primary Leader", "sub": "Writes (Shard A)", "icon": "db", "x": 380, "y": 110, "state": "healthy", "badge": "WRITES" },
+              { "id": "rep1", "glossaryId": "replica", "label": "Read Replica ×2", "sub": "Reads + Failover", "icon": "db", "stack": true, "x": 635, "y": 110, "state": "new", "badge": "NEW" },
+              { "id": "shard2", "glossaryId": "replica", "label": "Shard B (East)", "sub": "Partitioned writes", "icon": "db", "stack": true, "x": 380, "y": 280, "state": "new", "badge": "SHARD" }
+            ],
+            "edges": [
+              { "from": "servers", "to": "leader", "label": "Writes (West)", "flow": "normal", "curve": -12 },
+              { "from": "servers", "to": "rep1", "label": "Reads", "flow": "fast", "curve": -38 },
+              { "from": "leader", "to": "rep1", "label": "Async sync", "flow": "async", "dashed": true },
+              { "from": "servers", "to": "shard2", "label": "Writes (East)", "flow": "normal", "curve": 14 }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Maya posts a review, refreshes immediately, and doesn't see it for half a second. What happened?",
+        "options": [
+          { "text": "The write went to the Leader, and her refresh hit a Read Replica before replication finished", "correct": true, "explain": "Bingo! That's replication lag (eventual consistency). Fix for her own writes: 'read-your-own-writes' routing to the Leader briefly." },
+          { "text": "Her review was permanently deleted by the Load Balancer", "correct": false, "explain": "Load balancers don't delete database records — her write succeeded on the Leader, it just hadn't reached the replica yet." },
+          { "text": "Postgres indexes deleted the row", "correct": false, "explain": "Indexes speed up lookups; they don't hide committed rows." }
+        ]
+      }
+    },
+    {
+      "id": "ch-05",
+      "num": "05",
+      "title": "Heavy Photos: Object Storage & CDNs",
+      "headline": "5 MB ramen photos broke backups and made Tokyo wait 3 seconds",
+      "scale": "400,000 users · global",
+      "mapKeys": ["t-object-storage-sd", "t-cdn"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "Don't stuff photo albums into a filing cabinet built for index cards. Put the photos in a warehouse (Object Storage) and keep prints in local corner shops near every customer (CDN)."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Photos Launch",
+          "caption": "Sam adds food photo uploads — and stores raw 5 MB JPEGs right inside a Postgres BLOB column.",
+          "narrative": [
+            "Users want to see the tacos before they walk over. Sam adds photo uploads and saves the 5 MB image bytes directly inside Postgres.",
+            "Easy to ship on Friday. By Monday morning, 200,000 sizzling ramen bowls have been uploaded — **1 terabyte of raw binary blobs** sitting inside the database."
+          ],
+          "metrics": [
+            { "label": "Photo Size", "value": "5 MB avg", "tone": "neutral" },
+            { "label": "DB Size", "value": "1.2 TB", "tone": "warn" },
+            { "label": "Tokyo Load", "value": "3,100 ms", "tone": "warn" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "User in Tokyo", "sub": "Wants ramen.jpg", "icon": "phone", "x": 110, "y": 195, "state": "normal" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "US-East (Virginia)", "icon": "server", "stack": true, "x": 380, "y": 195, "state": "stressed" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "1.2 TB image BLOBs", "icon": "db", "x": 640, "y": 195, "state": "stressed", "badge": "BLOATED" }
+            ],
+            "edges": [
+              { "from": "client", "to": "servers", "label": "11,000 km round-trip", "flow": "normal" },
+              { "from": "servers", "to": "db", "label": "Stream 5 MB BLOB", "flow": "burst" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "DB backups stall, app servers burn bandwidth piping JPEGs, and distant users stare at blank boxes.",
+          "narrative": [
+            "Postgres caches shrink because giant images evict real table indexes from RAM. Backups take hours. App server bandwidth bills skyrocket just echoing static bytes.",
+            "Meanwhile, users in **Tokyo and London** wait 3+ seconds per photo as 5 MB crosses an ocean from Virginia on every single view."
+          ],
+          "metrics": [
+            { "label": "Bandwidth Bill", "value": "8× spike", "tone": "bad" },
+            { "label": "Tokyo Photo", "value": "3,400 ms", "tone": "bad" },
+            { "label": "DB Cache", "value": "Evicted", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Tokyo / London", "sub": "Blank image boxes", "icon": "phone", "x": 110, "y": 195, "state": "broken" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "Bandwidth saturated", "icon": "server", "stack": true, "x": 380, "y": 195, "state": "broken", "badge": "CHOKED" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Backups failing", "icon": "db", "x": 640, "y": 195, "state": "broken", "badge": "1.2 TB" }
+            ],
+            "edges": [
+              { "from": "client", "to": "servers", "label": "5 MB across Pacific", "flow": "burst" },
+              { "from": "servers", "to": "db", "label": "Heavy BLOB reads", "flow": "burst" }
+            ],
+            "callout": { "x": 380, "y": 86, "tone": "coral", "text": "Never pipe megabytes of static files through your DB & API!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Store photos in Object Storage (S3), keep only the URL in Postgres, and serve from a global CDN.",
+          "narrative": [
+            "Sam moves every photo to **Object Storage (S3)** — dirt-cheap, infinitely scalable, built for large immutable files. Postgres now stores only a tiny 60-byte URL string (`cdn.cravespin.app/p/891.jpg`).",
+            "In front of S3 sits a **CDN** with edge PoPs in Tokyo, London, and 200 other cities. The first Tokyo viewer fetches the photo once; the next 10,000 Tokyo viewers get it in **25 ms** without ever waking Sam's servers."
+          ],
+          "metrics": [
+            { "label": "Tokyo Photo", "value": "25 ms", "tone": "good" },
+            { "label": "DB Size", "value": "4 GB (-99%)", "tone": "good" },
+            { "label": "Origin Load", "value": "-94%", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 375",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "User in Tokyo", "sub": "Fast local images", "icon": "phone", "x": 100, "y": 200, "state": "healthy" },
+              { "id": "cdn", "glossaryId": "cdn", "label": "CDN Edge", "sub": "Tokyo PoP · 25 ms", "icon": "globe", "x": 345, "y": 102, "state": "new", "badge": "NEW" },
+              { "id": "storage", "glossaryId": "storage", "label": "Object Storage", "sub": "S3 · 5 MB photos", "icon": "bucket", "x": 620, "y": 102, "state": "new", "badge": "NEW" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "Tiny JSON only", "icon": "server", "stack": true, "x": 345, "y": 285, "state": "healthy" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Stores URL string", "icon": "db", "x": 620, "y": 285, "state": "healthy" }
+            ],
+            "edges": [
+              { "from": "client", "to": "cdn", "label": "GET /p/891.jpg (25 ms)", "flow": "fast", "curve": -14 },
+              { "from": "cdn", "to": "storage", "label": "Cache miss once", "flow": "normal", "dashed": true },
+              { "from": "client", "to": "servers", "label": "GET /spin (JSON)", "flow": "normal", "curve": 14 },
+              { "from": "servers", "to": "db", "label": "Metadata + URL", "flow": "normal" }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Why does Postgres still store the photo's URL when the image bytes live in Object Storage?",
+        "options": [
+          { "text": "Because S3 cannot store files without Postgres indexing every pixel", "correct": false, "explain": "S3 stores objects independently by key/URL." },
+          { "text": "So Postgres stays tiny and fast for relational queries while pointing clients to the CDN/S3 URL", "correct": true, "explain": "Spot on! Keep relational metadata in Postgres and heavy binary blobs in Object Storage + CDN." },
+          { "text": "Because CDNs can only read directly from Postgres tables", "correct": false, "explain": "CDNs pull from Object Storage or origin HTTP endpoints, not directly from SQL databases." }
+        ]
+      }
+    },
+    {
+      "id": "ch-06",
+      "num": "06",
+      "title": "Don't Make the User Wait: Message Queues",
+      "headline": "Clicking 'Post Review' freezes for 6 seconds",
+      "scale": "600,000 users · bursty writes",
+      "mapKeys": ["t-messaging-sd", "l-queues-sd", "l-pubsub-sd", "l-sync-vs-async", "t-event-driven"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "When you order coffee, the cashier hands you a receipt in 3 seconds and clips your ticket onto the order rail (Queue). Imagine if the cashier made the whole line stand still while they steamed milk for every customer!"
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Synchronous Chain",
+          "caption": "One 'Post Review' button secretly triggers four slow tasks before returning HTTP 200.",
+          "narrative": [
+            "Every time someone posts a lunch review with a photo, Sam's server does four things in a row before replying: **save to DB** (20 ms), **resize 3 thumbnails** (1.8 s), **run spam check** (1.2 s), and **email followers** (2.8 s).",
+            "Total wait time while the user stares at a spinning wheel: **5.8 seconds**."
+          ],
+          "metrics": [
+            { "label": "Post Latency", "value": "5,800 ms", "tone": "warn" },
+            { "label": "Coupled Steps", "value": "4 in-line", "tone": "warn" },
+            { "label": "UX", "value": "Spinner…", "tone": "warn" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "Waiting 5.8s…", "icon": "phone", "x": 100, "y": 190, "state": "stressed" },
+              { "id": "server", "glossaryId": "server", "label": "App Server", "sub": "Blocked on 4 tasks", "icon": "server", "x": 365, "y": 190, "state": "stressed" },
+              { "id": "thumb", "glossaryId": "workers", "label": "Thumbnails", "sub": "1,800 ms", "icon": "gear", "x": 635, "y": 90, "state": "normal" },
+              { "id": "spam", "glossaryId": "workers", "label": "Spam ML", "sub": "1,200 ms", "icon": "gear", "x": 635, "y": 190, "state": "normal" },
+              { "id": "email", "glossaryId": "workers", "label": "Email Service", "sub": "2,800 ms", "icon": "mail", "x": 635, "y": 290, "state": "normal" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "POST /review (5.8s)", "flow": "normal" },
+              { "from": "server", "to": "thumb", "flow": "normal" },
+              { "from": "server", "to": "spam", "flow": "normal" },
+              { "from": "server", "to": "email", "flow": "normal" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "The email provider goes down — and now NOBODY can post a review!",
+          "narrative": [
+            "Even worse than slowness: **tight coupling**. On Thursday, the third-party email provider hiccups and starts returning 500s.",
+            "Because sending emails happened *inside* `POST /review`, the entire review endpoint crashes! Why should an email outage stop someone from saving a taco review?"
+          ],
+          "metrics": [
+            { "label": "Email API", "value": "DOWN (500)", "tone": "bad" },
+            { "label": "POST /review", "value": "FAILING!", "tone": "bad" },
+            { "label": "Blast Radius", "value": "Whole feature", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "Error: Try again!", "icon": "phone", "x": 100, "y": 190, "state": "broken" },
+              { "id": "server", "glossaryId": "server", "label": "App Server", "sub": "500 Internal Error", "icon": "server", "x": 365, "y": 190, "state": "broken", "badge": "FAILED" },
+              { "id": "email", "glossaryId": "workers", "label": "Email Service", "sub": "Provider outage", "icon": "mail", "x": 635, "y": 190, "state": "broken", "badge": "DOWN" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "Review lost!", "flow": "blocked" },
+              { "from": "server", "to": "email", "label": "500 Error", "flow": "blocked" }
+            ],
+            "callout": { "x": 365, "y": 86, "tone": "coral", "text": "Non-critical email broke a critical user action!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Drop a job onto a Message Queue and reply in 45 ms. Background workers handle the rest safely.",
+          "narrative": [
+            "Sam adds a **Message Queue** (like SQS, RabbitMQ, or Kafka) and **Background Workers**. Now `POST /review` does only what the user actually needs right now: save to Postgres, drop a tiny `review_created` event on the queue, and return `202 Accepted` in **45 ms**.",
+            "Workers pick up thumbnails, spam checks, and emails asynchronously. If the email service goes down for 10 minutes, messages safely wait in the queue and get retried once it's back — zero lost reviews, and noon traffic bursts smooth right out."
+          ],
+          "metrics": [
+            { "label": "Post Latency", "value": "45 ms", "tone": "good" },
+            { "label": "Email Down?", "value": "Reviews still work!", "tone": "good" },
+            { "label": "Spike Buffer", "value": "Queued safely", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 370",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "202 in 45 ms!", "icon": "phone", "x": 86, "y": 195, "state": "healthy" },
+              { "id": "server", "glossaryId": "server", "label": "App Server", "sub": "Save + Enqueue", "icon": "server", "x": 265, "y": 195, "state": "healthy" },
+              { "id": "db", "glossaryId": "db", "label": "Postgres DB", "sub": "Review saved", "icon": "db", "x": 265, "y": 315, "state": "normal" },
+              { "id": "queue", "glossaryId": "queue", "label": "Message Queue", "sub": "Durable buffer", "icon": "queue", "x": 470, "y": 195, "state": "new", "badge": "NEW" },
+              { "id": "workers", "glossaryId": "workers", "label": "Workers ×4", "sub": "Thumb · Spam · Mail", "icon": "gear", "stack": true, "x": 665, "y": 195, "state": "new", "badge": "ASYNC" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "45 ms ✓", "flow": "fast" },
+              { "from": "server", "to": "db", "label": "INSERT", "flow": "fast" },
+              { "from": "server", "to": "queue", "label": "Publish event", "flow": "async" },
+              { "from": "queue", "to": "workers", "label": "Consume & retry", "flow": "async" }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Which of these is the BEST candidate to push onto an asynchronous Message Queue?",
+        "options": [
+          { "text": "Checking a user's password during login", "correct": false, "explain": "Login needs an immediate yes/no answer right now — you can't make it async." },
+          { "text": "Generating 3 image thumbnails and sending notification emails after a review is saved", "correct": true, "explain": "Yes! Slow, non-blocking side effects that the user doesn't need instantly belong behind a queue." },
+          { "text": "Resolving DNS for the website", "correct": false, "explain": "DNS happens on the client before your server even hears about the request." }
+        ]
+      }
+    },
+    {
+      "id": "ch-07",
+      "num": "07",
+      "title": "Double-Charged for Pro: Idempotency",
+      "headline": "Subway Wi-Fi turned a $5 upgrade into a $10 billing bug",
+      "scale": "750,000 users · payments live",
+      "mapKeys": ["t-api-design", "l-rest", "t-consistency", "l-strong-consistency", "l-saga-pattern"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "Pressing an elevator call button five times doesn't summon five elevators — the system recognizes it's the same request. That's Idempotency."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Payments Launch",
+          "caption": "Sam launches CraveSpin Pro ($5/mo). Maya taps 'Upgrade' right as her train enters a tunnel.",
+          "narrative": [
+            "To pay the growing cloud bill, Sam launches **CraveSpin Pro** ($5/month: group voting and zero ads).",
+            "Maya loves it and taps **Upgrade** on the subway. Her phone sends `POST /charge { amount: 5 }`. The server receives it and charges her card successfully."
+          ],
+          "metrics": [
+            { "label": "Maya's Card", "value": "$5 charged", "tone": "good" },
+            { "label": "Network", "value": "Entering tunnel…", "tone": "warn" },
+            { "label": "Retries", "value": "0", "tone": "neutral" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "POST /charge $5", "icon": "phone", "x": 115, "y": 195, "state": "normal" },
+              { "id": "server", "glossaryId": "server", "label": "Billing API", "sub": "No dedup check", "icon": "server", "x": 380, "y": 195, "state": "normal" },
+              { "id": "bank", "glossaryId": "db", "label": "Payment DB", "sub": "Charged $5 ✓", "icon": "db", "x": 640, "y": 195, "state": "healthy" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "POST /charge $5", "flow": "normal" },
+              { "from": "server", "to": "bank", "label": "Charge #1 ($5)", "flow": "fast" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "The reply drops in the tunnel. Her phone retries — and the server charges her a SECOND $5!",
+          "narrative": [
+            "Before the `200 OK` receipt reaches Maya's phone, her subway enters a tunnel and drops the packet. Her app sees a **timeout** and helpfully retries `POST /charge { amount: 5 }`.",
+            "The server can't tell if this is a retry or a brand-new purchase — so it charges her **another $5**! In distributed systems, **a timeout never tells you whether the action succeeded or failed**."
+          ],
+          "metrics": [
+            { "label": "Maya's Card", "value": "$10 (2×!)", "tone": "bad" },
+            { "label": "Support Tickets", "value": "Angry users", "tone": "bad" },
+            { "label": "Safety", "value": "Not idempotent", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "Timeout → Retry!", "icon": "phone", "x": 115, "y": 195, "state": "stressed" },
+              { "id": "server", "glossaryId": "server", "label": "Billing API", "sub": "Treats as new order", "icon": "server", "x": 380, "y": 195, "state": "broken", "badge": "DUPLICATE" },
+              { "id": "bank", "glossaryId": "db", "label": "Payment DB", "sub": "Charged $5 + $5!", "icon": "db", "x": 640, "y": 195, "state": "broken", "badge": "$10!" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "Retry: POST /charge $5", "flow": "burst" },
+              { "from": "server", "to": "bank", "label": "Charge #2 ($5)!", "flow": "burst" }
+            ],
+            "callout": { "x": 380, "y": 88, "tone": "coral", "text": "Reply lost ≠ request failed. Blind retries duplicate side effects!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Attach an Idempotency-Key UUID. Retries see the saved key and return the original receipt.",
+          "narrative": [
+            "Sam adds an **Idempotency Key** (`Idempotency-Key: pay_9f3a`) generated by the client once per checkout click.",
+            "When the retry arrives with `pay_9f3a`, the server checks the **Idempotency Store** inside the same DB transaction: *\"Already processed `pay_9f3a`!\"* It skips charging the card and simply returns the original `$5` receipt. Retry once or retry 50 times — Maya pays **exactly once**."
+          ],
+          "metrics": [
+            { "label": "Maya's Card", "value": "$5 (exact)", "tone": "good" },
+            { "label": "Retries", "value": "Safe ×∞", "tone": "good" },
+            { "label": "Duplicates", "value": "0", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 375",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Maya's Phone", "sub": "Key: pay_9f3a", "icon": "phone", "x": 100, "y": 195, "state": "healthy" },
+              { "id": "server", "glossaryId": "server", "label": "Billing API", "sub": "Checks key first", "icon": "server", "x": 355, "y": 195, "state": "healthy" },
+              { "id": "idem", "glossaryId": "idempotency", "label": "Idempotency Key", "sub": "pay_9f3a → Receipt", "icon": "key", "x": 625, "y": 112, "state": "new", "badge": "NEW" },
+              { "id": "bank", "glossaryId": "db", "label": "Payment DB", "sub": "Charged once ($5)", "icon": "db", "x": 625, "y": 278, "state": "healthy", "badge": "EXACTLY 1×" }
+            ],
+            "edges": [
+              { "from": "client", "to": "server", "label": "Retry w/ pay_9f3a", "flow": "fast" },
+              { "from": "server", "to": "idem", "label": "Key seen! Return receipt", "flow": "fast", "curve": -16 },
+              { "from": "server", "to": "bank", "label": "Skipped (no 2nd charge)", "flow": "none", "dashed": true, "curve": 16 }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Who should generate the Idempotency-Key for a payment request?",
+        "options": [
+          { "text": "The server, generating a fresh UUID every time a request arrives", "correct": false, "explain": "If the server creates a new key on every arrival, the retry gets a different key and still double-charges!" },
+          { "text": "The client, once per user intent (e.g. clicking Upgrade), reusing the same key on retries", "correct": true, "explain": "Spot on! Reusing the exact same key across retries lets the server recognize them as one single intent." },
+          { "text": "The DNS server during domain lookup", "correct": false, "explain": "DNS has no knowledge of application-level payment actions." }
+        ]
+      }
+    },
+    {
+      "id": "ch-08",
+      "num": "08",
+      "title": "One Bot Ruined Lunch: Rate Limiting",
+      "headline": "A scraper fires 50,000 requests/sec and locks out real humans",
+      "scale": "850,000 users · under attack",
+      "mapKeys": ["t-rate-limiting", "l-token-bucket", "l-sliding-window", "l-distributed-rate-limit"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "A Token Bucket is a bouncer with a jar of tokens per guest: tokens refill steadily (say, 10/sec), so short bursts feel smooth, but a bot hammering the door empties its jar and waits outside."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · Open Doors",
+          "caption": "CraveSpin's API is wide open — every IP can send as many requests as it wants.",
+          "narrative": [
+            "At 850,000 users, CraveSpin's curated restaurant dataset is valuable. So far, Sam has trusted every caller to behave politely.",
+            "Normal humans tap Spin maybe **3 times a minute**. One Tuesday morning, a rival startup points a cloud scraper straight at `/api/restaurants`."
+          ],
+          "metrics": [
+            { "label": "Normal User", "value": "3 req/min", "tone": "good" },
+            { "label": "Protection", "value": "None", "tone": "warn" },
+            { "label": "API Status", "value": "Open", "tone": "neutral" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "users", "glossaryId": "client", "label": "Real Users", "sub": "3 req/min each", "icon": "users", "x": 115, "y": 125, "state": "healthy" },
+              { "id": "bot", "glossaryId": "client", "label": "Scraper Bot", "sub": "Warming up…", "icon": "bot", "x": 115, "y": 265, "state": "stressed" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Forwards all", "icon": "lb", "x": 385, "y": 195, "state": "normal" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers ×10", "sub": "Wide open", "icon": "server", "stack": true, "x": 635, "y": 195, "state": "normal" }
+            ],
+            "edges": [
+              { "from": "users", "to": "lb", "flow": "normal" },
+              { "from": "bot", "to": "lb", "flow": "normal" },
+              { "from": "lb", "to": "servers", "flow": "normal" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "50,000 bot requests/sec exhaust connections and starve legitimate users — plus explode the cloud bill.",
+          "narrative": [
+            "The scraper blasts **50,000 requests/second** from a handful of IPs. Auto-scaling tries to keep up by spinning up dozens of pricey servers, and Redis + Postgres still buckle under the flood.",
+            "Hungry humans get `503 Service Unavailable`. One noisy neighbor just took down lunch for 850,000 people."
+          ],
+          "metrics": [
+            { "label": "Bot Traffic", "value": "50,000 rps", "tone": "bad" },
+            { "label": "Human Errors", "value": "64% (503)", "tone": "bad" },
+            { "label": "Cloud Cost", "value": "4× spike", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "users", "glossaryId": "client", "label": "Real Users", "sub": "Getting 503s!", "icon": "users", "x": 115, "y": 120, "state": "broken" },
+              { "id": "bot", "glossaryId": "client", "label": "Scraper Bot", "sub": "50,000 req/sec!", "icon": "bot", "x": 115, "y": 270, "state": "broken", "badge": "FLOOD" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "No bouncer", "icon": "lb", "x": 385, "y": 195, "state": "stressed" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "Starved & maxed", "icon": "server", "stack": true, "x": 635, "y": 195, "state": "broken", "badge": "OVERLOAD" }
+            ],
+            "edges": [
+              { "from": "users", "to": "lb", "label": "Dropped", "flow": "blocked" },
+              { "from": "bot", "to": "lb", "label": "50k rps flood!", "flow": "burst" },
+              { "from": "lb", "to": "servers", "flow": "burst" }
+            ],
+            "callout": { "x": 385, "y": 78, "tone": "coral", "text": "One bot starved 850,000 real users!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Put a Token Bucket Rate Limiter at the API Gateway. Humans glide through; bots get HTTP 429.",
+          "narrative": [
+            "Sam adds a **Rate Limiter** at the API Gateway backed by atomic **Redis** counters (so all gateway nodes share one global limit per user/IP).",
+            "Each caller gets a **Token Bucket** (e.g., burst of 20 requests, refills at 5/sec). Real humans never even notice it exists. The scraper drains its bucket in 0.4 milliseconds and gets fast, cheap `429 Too Many Requests` at the front door — never touching a single app server or database."
+          ],
+          "metrics": [
+            { "label": "Human Latency", "value": "14 ms", "tone": "good" },
+            { "label": "Bot Response", "value": "429 Blocked", "tone": "good" },
+            { "label": "Server CPU", "value": "22%", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 375",
+            "nodes": [
+              { "id": "users", "glossaryId": "client", "label": "Real Users", "sub": "Tokens available ✓", "icon": "users", "x": 96, "y": 120, "state": "healthy" },
+              { "id": "bot", "glossaryId": "client", "label": "Scraper Bot", "sub": "HTTP 429 rejected", "icon": "bot", "x": 96, "y": 270, "state": "dim", "badge": "429" },
+              { "id": "rl", "glossaryId": "ratelimit", "label": "Rate Limiter", "sub": "Token Bucket (Redis)", "icon": "shield", "x": 365, "y": 195, "state": "new", "badge": "NEW" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "Protected · 22% CPU", "icon": "server", "stack": true, "x": 640, "y": 195, "state": "healthy" }
+            ],
+            "edges": [
+              { "from": "users", "to": "rl", "label": "Allowed ✓", "flow": "fast" },
+              { "from": "bot", "to": "rl", "label": "Blocked (429)", "flow": "blocked" },
+              { "from": "rl", "to": "servers", "label": "Clean traffic only", "flow": "fast" }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Why does a multi-server API Gateway store rate-limit counters in shared Redis instead of each gateway's local memory?",
+        "options": [
+          { "text": "Otherwise a bot could hit 5 different gateway nodes and get 5× the allowed quota", "correct": true, "explain": "Exactly! Shared state in Redis gives you consistent distributed rate limiting across every gateway instance." },
+          { "text": "Because HTTP 429 headers can only be generated by Redis", "correct": false, "explain": "The gateway constructs the HTTP 429 response; Redis just tracks the shared counter atomically." },
+          { "text": "Because local memory is slower than a network call to Redis", "correct": false, "explain": "Local RAM is faster, but split-brain counters let abusive clients bypass your limit across servers." }
+        ]
+      }
+    },
+    {
+      "id": "ch-09",
+      "num": "09",
+      "title": "When Dependencies Die: Timeouts, Circuit Breakers & Monitoring",
+      "headline": "A slow Maps API quietly froze every thread in the company",
+      "scale": "1,000,000 users · 15,000 req/sec",
+      "mapKeys": ["t-rpc", "l-circuit-breaker", "t-monitoring-sd", "l-metrics-sd", "l-logging-sd", "l-distributed-tracing"],
+      "analogy": {
+        "label": "Mental Model",
+        "text": "A Circuit Breaker in your house flips off one faulty toaster instead of burning down the whole house. Observability is the smoke alarm + security camera telling you *which* outlet tripped in 30 seconds."
+      },
+      "beats": [
+        {
+          "kind": "setup",
+          "label": "1 · External Call",
+          "caption": "CraveSpin calls a third-party Maps API to show '4 min walk' next to each restaurant.",
+          "narrative": [
+            "CraveSpin crosses **1,000,000 users**! To show walking times (`\"4 min walk\"`), every `/spin` request makes a quick 60 ms call to an external **Maps API**.",
+            "It works beautifully for months — until the Maps API has a bad morning. It doesn't return an error. It just **hangs for 30 seconds**."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "1,000,000", "tone": "good" },
+            { "label": "Maps API", "value": "60 ms → hanging", "tone": "warn" },
+            { "label": "Timeout Set", "value": "None (∞)", "tone": "warn" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "1M Users", "sub": "GET /spin", "icon": "users", "x": 100, "y": 195, "state": "normal" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "200 worker threads", "icon": "server", "stack": true, "x": 370, "y": 195, "state": "normal" },
+              { "id": "maps", "glossaryId": "breaker", "label": "3rd-Party Maps", "sub": "Usually 60 ms", "icon": "globe", "x": 640, "y": 195, "state": "stressed" }
+            ],
+            "edges": [
+              { "from": "client", "to": "servers", "label": "GET /spin", "flow": "normal" },
+              { "from": "servers", "to": "maps", "label": "Get walking time", "flow": "normal" }
+            ]
+          }
+        },
+        {
+          "kind": "break",
+          "label": "2 · It Breaks",
+          "caption": "Every thread waits 30s on Maps → thread pool hits 0 → entire CraveSpin crashes! Sam finds out on social media.",
+          "narrative": [
+            "A **slow dependency is deadlier than a dead one**. With no tight timeout, every incoming request grabs a server thread and freezes for 30 seconds waiting on Maps. Within 4 seconds, **all server threads are stuck** — even login and saved favorites die (**cascading failure**).",
+            "Worse: Sam has no alerts or distributed traces. He only discovers the outage 20 minutes later when Maya texts him: *\"Hey, why is Twitter roasting CraveSpin?\"*"
+          ],
+          "metrics": [
+            { "label": "Free Threads", "value": "0 / 200", "tone": "bad" },
+            { "label": "Whole App", "value": "FROZEN", "tone": "bad" },
+            { "label": "Time to Notice", "value": "20 min (blind)", "tone": "bad" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 360",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "1M Users", "sub": "Spinning forever", "icon": "users", "x": 100, "y": 195, "state": "broken" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "All threads stuck!", "icon": "server", "stack": true, "x": 370, "y": 195, "state": "broken", "badge": "0 THREADS" },
+              { "id": "maps", "glossaryId": "breaker", "label": "3rd-Party Maps", "sub": "Hanging 30,000 ms", "icon": "globe", "x": 640, "y": 195, "state": "broken", "badge": "HANGING" }
+            ],
+            "edges": [
+              { "from": "client", "to": "servers", "label": "504 Gateway Timeout", "flow": "blocked" },
+              { "from": "servers", "to": "maps", "label": "Hanging 30s…", "flow": "burst" }
+            ],
+            "callout": { "x": 370, "y": 86, "tone": "coral", "text": "One optional feature froze the entire app!" }
+          }
+        },
+        {
+          "kind": "fix",
+          "label": "3 · The Fix",
+          "caption": "Set 300ms timeouts + Circuit Breaker (graceful fallback) + Metrics, Logs & Traces.",
+          "narrative": [
+            "Sam adds three defenses: (1) a strict **300 ms timeout** with **exponential backoff + jitter** on retries; (2) a **Circuit Breaker** that trips **OPEN** after 5 failures and immediately returns a graceful fallback (`\"0.3 mi away\"` using straight-line math) in 1 ms instead of waiting on Maps.",
+            "(3) **Observability** — **Metrics** (p99 latency, error rate), **Structured Logs**, and **Distributed Traces** with an automated alert. Next time Maps flakes out, CraveSpin keeps serving 1M users smoothly and Sam's phone buzzes in 90 seconds with the exact culprit."
+          ],
+          "metrics": [
+            { "label": "Spin Latency", "value": "18 ms (fallback)", "tone": "good" },
+            { "label": "Circuit State", "value": "OPEN → Fast Fail", "tone": "good" },
+            { "label": "Alert Time", "value": "90 sec", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 760 380",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "1M Users", "sub": "App stays fast!", "icon": "users", "x": 92, "y": 195, "state": "healthy" },
+              { "id": "servers", "glossaryId": "server", "label": "App Servers", "sub": "Fallback: 0.3 mi", "icon": "server", "stack": true, "x": 288, "y": 195, "state": "healthy" },
+              { "id": "breaker", "glossaryId": "breaker", "label": "Circuit Breaker", "sub": "OPEN · 300ms cap", "icon": "bolt", "x": 490, "y": 120, "state": "new", "badge": "OPEN" },
+              { "id": "maps", "glossaryId": "breaker", "label": "3rd-Party Maps", "sub": "Isolated!", "icon": "globe", "x": 672, "y": 120, "state": "dim", "badge": "SKIPPED" },
+              { "id": "monitor", "glossaryId": "monitor", "label": "Observability", "sub": "Metrics · Logs · Trace", "icon": "pulse", "x": 490, "y": 288, "state": "new", "badge": "ALERTING" }
+            ],
+            "edges": [
+              { "from": "client", "to": "servers", "label": "18 ms ✓", "flow": "fast" },
+              { "from": "servers", "to": "breaker", "label": "Fail fast (1 ms)", "flow": "fast", "curve": -10 },
+              { "from": "breaker", "to": "maps", "label": "Blocked", "flow": "blocked" },
+              { "from": "servers", "to": "monitor", "label": "Telemetry", "flow": "async", "dashed": true, "curve": 14 }
+            ]
+          }
+        }
+      ],
+      "check": {
+        "prompt": "Why add random 'jitter' when retrying failed requests with exponential backoff?",
+        "options": [
+          { "text": "So 10,000 clients don't all retry at the exact same millisecond and knock the recovering server back down", "correct": true, "explain": "Yes! Synchronized retries create a 'thundering herd' that DDoSes your own service right as it tries to recover." },
+          { "text": "To encrypt the HTTP payload in transit", "correct": false, "explain": "TLS handles encryption; jitter just spreads retry timings out randomly." },
+          { "text": "To bypass the database's B-Tree index", "correct": false, "explain": "Jitter is purely a client/service retry timing strategy." }
+        ]
+      }
+    },
+    {
+      "id": "ch-10",
+      "num": "10",
+      "title": "The Whole System",
+      "headline": "It looks complicated — until you know why every box exists",
+      "scale": "1,000,000 users · 15,000 req/sec",
+      "mapKeys": ["t-sd-intro", "t-url-shortener", "t-newsfeed"],
+      "analogy": {
+        "label": "The Golden Rule",
+        "text": "Never draw a complex diagram from memory. Start with Client → Server → DB, and add each box ONLY when you can name the exact problem it solves."
+      },
+      "beats": [
+        {
+          "kind": "summary",
+          "label": "1 · Zoom Out",
+          "caption": "Click any box below to recall the exact outage or bottleneck that put it there.",
+          "narrative": [
+            "Look at CraveSpin now. If someone handed you this 11-box architecture on day one, it would look intimidating and arbitrary.",
+            "Now you know the secret: **not a single box is decoration**. Every single one earned its spot because something broke as CraveSpin grew from 5 coworkers to 1,000,000 hungry users. Click any box on the canvas to inspect why it's there — or open the **Cheat Sheet** above for the one-page summary and 5 blank-whiteboard questions."
+          ],
+          "metrics": [
+            { "label": "Users", "value": "1,000,000", "tone": "good" },
+            { "label": "p95 Latency", "value": "24 ms", "tone": "good" },
+            { "label": "Uptime", "value": "99.99%", "tone": "good" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 860 440",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "1M Users", "sub": "DNS → HTTPS", "icon": "users", "x": 85, "y": 210, "state": "healthy" },
+              { "id": "cdn", "glossaryId": "cdn", "label": "CDN Edge", "sub": "25 ms photos", "icon": "globe", "x": 270, "y": 75, "state": "healthy" },
+              { "id": "storage", "glossaryId": "storage", "label": "Object Store", "sub": "S3 Photos", "icon": "bucket", "x": 495, "y": 75, "state": "healthy" },
+              { "id": "rl", "glossaryId": "ratelimit", "label": "Gateway + RL", "sub": "Token Bucket", "icon": "shield", "x": 270, "y": 210, "state": "healthy" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Health checks", "icon": "lb", "x": 270, "y": 345, "state": "healthy" },
+              { "id": "servers", "glossaryId": "server", "label": "Stateless API", "sub": "Idempotent", "icon": "server", "stack": true, "x": 495, "y": 210, "state": "healthy" },
+              { "id": "cache", "glossaryId": "cache", "label": "Redis Cache", "sub": "95% hit · TTL", "icon": "cache", "x": 745, "y": 75, "state": "healthy" },
+              { "id": "db", "glossaryId": "db", "label": "Primary + Shards", "sub": "Indexed writes", "icon": "db", "stack": true, "x": 745, "y": 175, "state": "healthy" },
+              { "id": "replica", "glossaryId": "replica", "label": "Read Replicas", "sub": "Reads + Failover", "icon": "db", "stack": true, "x": 745, "y": 275, "state": "healthy" },
+              { "id": "queue", "glossaryId": "queue", "label": "Queue + Workers", "sub": "Async jobs", "icon": "queue", "stack": true, "x": 495, "y": 355, "state": "healthy" },
+              { "id": "monitor", "glossaryId": "monitor", "label": "Breaker + Obs", "sub": "Alerts · Traces", "icon": "pulse", "x": 745, "y": 375, "state": "healthy" }
+            ],
+            "edges": [
+              { "from": "client", "to": "cdn", "label": "Images", "flow": "fast", "curve": -14 },
+              { "from": "cdn", "to": "storage", "flow": "normal", "dashed": true },
+              { "from": "client", "to": "rl", "label": "API", "flow": "normal" },
+              { "from": "rl", "to": "lb", "flow": "normal" },
+              { "from": "lb", "to": "servers", "flow": "normal" },
+              { "from": "servers", "to": "cache", "flow": "fast" },
+              { "from": "servers", "to": "db", "flow": "normal" },
+              { "from": "db", "to": "replica", "flow": "async", "dashed": true },
+              { "from": "servers", "to": "queue", "flow": "async" },
+              { "from": "servers", "to": "monitor", "flow": "async", "dashed": true }
+            ]
+          }
+        },
+        {
+          "kind": "finale",
+          "label": "2 · Lunchtime",
+          "caption": "CraveSpin picks Sushi. Maya wants Tacos. Some problems can't be solved with software.",
+          "narrative": [
+            "Six months ago, Sam couldn't decide what to eat. Today, a million people decide with his app — across continents, traffic spikes, dead disks, scrapers, and flaky subway Wi-Fi.",
+            "After all the outages, alerts, and midnight fixes, Sam finally closes his laptop for lunch. He opens CraveSpin. It spins and lands on **Sushi**. Maya looks at it and says, *\"Hmm… what about Tacos?\"* Some problems can't be solved with software. **Now System Design clicks.**"
+          ],
+          "metrics": [
+            { "label": "Chapters", "value": "10 / 10 ✓", "tone": "good" },
+            { "label": "Boxes Mastered", "value": "11 patterns", "tone": "good" },
+            { "label": "Lunch Pick", "value": "Sushi (vetoed)", "tone": "warn" }
+          ],
+          "diagram": {
+            "viewBox": "0 0 860 440",
+            "nodes": [
+              { "id": "client", "glossaryId": "client", "label": "Sam & Maya", "sub": "1M users strong", "icon": "users", "x": 85, "y": 210, "state": "healthy", "badge": "1M" },
+              { "id": "cdn", "glossaryId": "cdn", "label": "CDN Edge", "sub": "Global photos", "icon": "globe", "x": 270, "y": 75, "state": "healthy" },
+              { "id": "storage", "glossaryId": "storage", "label": "Object Store", "sub": "S3 Blobs", "icon": "bucket", "x": 495, "y": 75, "state": "healthy" },
+              { "id": "rl", "glossaryId": "ratelimit", "label": "Gateway + RL", "sub": "Bots blocked", "icon": "shield", "x": 270, "y": 210, "state": "healthy" },
+              { "id": "lb", "glossaryId": "lb", "label": "Load Balancer", "sub": "Zero downtime", "icon": "lb", "x": 270, "y": 345, "state": "healthy" },
+              { "id": "servers", "glossaryId": "server", "label": "Stateless API", "sub": "Idempotent", "icon": "server", "stack": true, "x": 495, "y": 210, "state": "healthy" },
+              { "id": "cache", "glossaryId": "cache", "label": "Redis Cache", "sub": "95% hit rate", "icon": "cache", "x": 745, "y": 75, "state": "healthy" },
+              { "id": "db", "glossaryId": "db", "label": "Primary + Shards", "sub": "Indexed writes", "icon": "db", "stack": true, "x": 745, "y": 175, "state": "healthy" },
+              { "id": "replica", "glossaryId": "replica", "label": "Read Replicas", "sub": "Auto failover", "icon": "db", "stack": true, "x": 745, "y": 275, "state": "healthy" },
+              { "id": "queue", "glossaryId": "queue", "label": "Queue + Workers", "sub": "Async jobs", "icon": "queue", "stack": true, "x": 495, "y": 355, "state": "healthy" },
+              { "id": "monitor", "glossaryId": "monitor", "label": "Breaker + Obs", "sub": "Always watching", "icon": "pulse", "x": 745, "y": 375, "state": "healthy" }
+            ],
+            "edges": [
+              { "from": "client", "to": "cdn", "flow": "fast", "curve": -14 },
+              { "from": "cdn", "to": "storage", "flow": "fast", "dashed": true },
+              { "from": "client", "to": "rl", "flow": "fast" },
+              { "from": "rl", "to": "lb", "flow": "fast" },
+              { "from": "lb", "to": "servers", "flow": "fast" },
+              { "from": "servers", "to": "cache", "flow": "fast" },
+              { "from": "servers", "to": "db", "flow": "fast" },
+              { "from": "db", "to": "replica", "flow": "async", "dashed": true },
+              { "from": "servers", "to": "queue", "flow": "async" },
+              { "from": "servers", "to": "monitor", "flow": "async", "dashed": true }
+            ],
+            "callout": { "x": 430, "y": 26, "tone": "gold", "text": "Every single box earned its place — click any box or open the Cheat Sheet!" }
+          }
+        }
+      ]
+    }
+  ]
+}

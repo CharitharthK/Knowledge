@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Interactive visual story walkthroughs for Knowledge Hub — learn why every concept exists by watching real systems break and evolve step by step.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Knowledge">
+  <meta name="theme-color" content="#0A0E16">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <title>Story Mode · Knowledge Hub</title>
+  <link rel="stylesheet" href="assets/story.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="All hubs — home">
+      <img class="emblem" src="assets/icon.png" alt="">
+      <span class="btxt">
+        <span class="kbd" id="brandKbd">knowledge hub · story mode</span>
+        <h1 id="brandTitle">System Design <span>/ story walkthrough</span></h1>
+      </span>
+    </a>
+
+    <nav class="mode-switch" aria-label="Learning view">
+      <a class="ms-tab" id="mapLink" href="hub.html?topic=system-design">Map</a>
+      <span class="ms-tab active" aria-current="page">Story</span>
+    </nav>
+
+    <div class="progwrap" title="Chapters completed">
+      <div class="progbar"><div class="progfill" id="storyProgFill"></div></div>
+      <span class="progtxt"><b id="storyProgN">0</b>/<span id="storyProgTotal">0</span> ch</span>
+    </div>
+
+    <button class="topbtn" id="cheatBtn" type="button" title="Open one-sheet Problem → Fix summary (C)">
+      <span class="ico" aria-hidden="true">☰</span> Cheat Sheet
+    </button>
+  </header>
+
+  <main class="studio" id="studio">
+    <!-- Left: Live Evolving Architecture Stage -->
+    <section class="canvas-pane" aria-label="Interactive architecture diagram">
+      <div class="stage-bar">
+        <div class="telemetry" id="telemetry" aria-live="polite"></div>
+        <div class="stage-actions">
+          <button class="iconbtn" id="replayBtn" type="button" title="Replay traffic animation">↻ Replay</button>
+        </div>
+      </div>
+
+      <div class="beat-bar" id="beatBar" role="tablist" aria-label="Chapter beats"></div>
+
+      <div class="svg-wrap" id="svgWrap">
+        <svg class="arch-svg" id="archSvg" role="img" aria-label="System architecture diagram"></svg>
+
+        <!-- Click-any-box inspector popover -->
+        <aside class="inspector" id="inspector" aria-hidden="true">
+          <div class="insp-head">
+            <span class="insp-tag" id="inspTag">Added in Ch. 01</span>
+            <button class="insp-x" id="inspClose" type="button" aria-label="Close inspector">✕</button>
+          </div>
+          <h3 id="inspTitle">—</h3>
+          <p id="inspWhy">—</p>
+          <div class="insp-foot">
+            <button class="insp-link" id="inspJumpCh" type="button">Jump to chapter</button>
+            <a class="insp-link accent" id="inspMapLink" href="hub.html?topic=system-design">Open on Map →</a>
+          </div>
+        </aside>
+      </div>
+
+      <div class="caption-bar" id="captionBar">
+        <span class="cap-dot" id="capDot"></span>
+        <p class="cap-txt" id="capTxt">Loading story…</p>
+      </div>
+    </section>
+
+    <!-- Right: Story Narrative & Active Intuition -->
+    <section class="reader-pane" aria-label="Chapter story and checkpoints">
+      <div class="chapter-rail" id="chapterRail" aria-label="Chapter navigation"></div>
+
+      <div class="reader-scroll" id="readerScroll">
+        <div class="ch-meta">
+          <span class="ch-num" id="chNum">CHAPTER 01</span>
+          <span class="ch-scale" id="chScale">5 users</span>
+        </div>
+        <h2 class="ch-title" id="chTitle">—</h2>
+        <p class="ch-headline" id="chHeadline">—</p>
+
+        <div class="narrative" id="narrative"></div>
+
+        <div class="analogy" id="analogyBox" hidden>
+          <div class="an-label" id="analogyLabel">Mental Model</div>
+          <p class="an-text" id="analogyText"></p>
+        </div>
+
+        <section class="check-card" id="checkCard" hidden aria-label="Quick intuition check">
+          <div class="chk-head">
+            <span class="chk-kicker">Pause &amp; Predict</span>
+            <span class="chk-status" id="chkStatus"></span>
+          </div>
+          <p class="chk-prompt" id="chkPrompt"></p>
+          <div class="chk-opts" id="chkOpts"></div>
+          <div class="chk-feedback" id="chkFeedback" hidden></div>
+        </section>
+
+        <div class="map-links" id="mapLinksWrap" hidden>
+          <div class="ml-head">
+            <span>Covered on the Map</span>
+            <button class="sync-btn" id="syncMapBtn" type="button" title="Mark these topics complete on your Knowledge Map"></button>
+          </div>
+          <div class="ml-chips" id="mapLinkChips"></div>
+        </div>
+      </div>
+
+      <footer class="reader-foot">
+        <button class="navbtn secondary" id="prevBtn" type="button">← Back</button>
+        <span class="kbd-hint" aria-hidden="true">← / → or Space</span>
+        <button class="navbtn primary" id="nextBtn" type="button">Next →</button>
+      </footer>
+    </section>
+  </main>
+
+  <!-- One-Sheet Cheat Sheet Modal -->
+  <div class="modal-scrim" id="modalScrim" hidden></div>
+  <section class="modal" id="cheatModal" role="dialog" aria-modal="true" aria-labelledby="cheatModalTitle" hidden>
+    <div class="modal-head">
+      <div>
+        <div class="modal-kbd">One-Sheet Summary · Screenshot-Ready</div>
+        <h2 id="cheatModalTitle">Every Box Exists Because Something Broke</h2>
+      </div>
+      <button class="close-btn" id="cheatClose" type="button" aria-label="Close cheat sheet">✕</button>
+    </div>
+    <div class="modal-body" id="cheatBody"></div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/story.js" data-default="system-design"></script>
+  <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});</script>
+</body>
+</html>

@@ -24,17 +24,23 @@ One engine (`assets/hub.js`), one stylesheet, many hubs — each hub is just a J
 
 ```
 index.html                 landing page (auto-generated from data/index.json)
-hub.html                   the renderer → hub.html?topic=<id>
+hub.html                   the map renderer → hub.html?topic=<id>
+story.html                 interactive Story Mode player → story.html?topic=<id>
 sw.js                      service worker (offline/PWA support)
 manifest.webmanifest       PWA metadata
 assets/
-  hub.js                   shared engine
+  hub.js                   shared map engine
   hub.css                  shared hub styles
+  story.js                 shared Story Mode engine (animated SVG architecture)
+  story.css                Story Mode styles
   index.css                landing page styles
   icon.png                 home-screen icon
   fonts/                   self-hosted Inter, Space Grotesk, JetBrains Mono
 data/
   index.json               hub registry (array of hub IDs)
+  stories/
+    index.json             Story Mode registry (hub IDs with walkthroughs)
+    system-design.json     System Design interactive story (CraveSpin)
   ml.json                  Machine Learning hub data
   ai-eng.json              AI Engineering hub data
   cloud.json               Cloud Computing hub data
@@ -45,7 +51,8 @@ data/
   swe.json                 Software Engineering hub data
   devops.json              DevOps & SRE hub data
 docs/
-  HUB_SCHEMA.md            authoring guide and JSON schema
+  HUB_SCHEMA.md            hub authoring guide and JSON schema
+  STORY_SCHEMA.md          Story Mode authoring guide and JSON schema
 ```
 
 ## Add a new hub
@@ -57,10 +64,11 @@ docs/
 
 The landing page reads `data/index.json` at runtime and renders a card for each hub automatically — no HTML edits needed.
 
-See [docs/HUB_SCHEMA.md](docs/HUB_SCHEMA.md) for the full authoring guide and JSON schema.
+See [docs/HUB_SCHEMA.md](docs/HUB_SCHEMA.md) for the hub JSON schema, and [docs/STORY_SCHEMA.md](docs/STORY_SCHEMA.md) to add an interactive Story Mode walkthrough to any hub.
 
 ## Features
 
+- **Story Mode**: problem-first interactive walkthroughs (`Setup → It Breaks → The Fix`) with animated architecture diagrams, intuition checks, one-sheet cheat sheets, and Map progress sync (live on System Design, extensible to every hub)
 - Zoomable, pannable topic map with connection tracing
 - Click any card to see descriptions, leveled content (basics → advanced), and resource links
 - Completion tracking saved in localStorage per hub
