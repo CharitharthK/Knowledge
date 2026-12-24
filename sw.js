@@ -1,5 +1,5 @@
 // Knowledge Hub — Service Worker (cache-first with network fallback)
-const CACHE_NAME = 'knowledge-v3';
+const CACHE_NAME = 'knowledge-v4';
 const ASSETS = [
   './',
   'index.html',
@@ -53,36 +53,38 @@ self.addEventListener('activate', function (event) {
   self.clients.claim();
 });
 
-// Stale-while-revalidate for data files, cache-first for everything else
+// Cache-first for immutable static assets (fonts/icons); network-first with offline cache fallback for HTML/CSS/JS/JSON
 self.addEventListener('fetch', function (event) {
+  if (event.request.method !== 'GET') return;
   var url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
 
-  // For data JSON files: serve from cache but update in background
-  if (url.pathname.match(/\/data\/.*\.json$/)) {
+  // Immutable assets (fonts & icons): cache-first
+  if (url.pathname.match(/\/assets\/(fonts\/|icon\.png$)/)) {
     event.respondWith(
-      caches.open(CACHE_NAME).then(function (cache) {
-        return cache.match(event.request).then(function (cached) {
-          var fetched = fetch(event.request).then(function (response) {
-            if (response.ok) cache.put(event.request, response.clone());
-            return response;
-          }).catch(function () { return cached; });
-          return cached || fetched;
+      caches.match(event.request).then(function (cached) {
+        return cached || fetch(event.request).then(function (response) {
+          if (response.ok) {
+            var clone = response.clone();
+            caches.open(CACHE_NAME).then(function (cache) { cache.put(event.request, clone); });
+          }
+          return response;
         });
       })
     );
     return;
   }
 
-  // Everything else: cache-first
+  // App shell (HTML/CSS/JS) & data JSON: network-first so updates show immediately, falling back to cache offline
   event.respondWith(
-    caches.match(event.request).then(function (cached) {
-      return cached || fetch(event.request).then(function (response) {
-        if (response.ok && url.origin === self.location.origin) {
-          var clone = response.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(event.request, clone); });
-        }
-        return response;
-      });
+    fetch(event.request).then(function (response) {
+      if (response.ok) {
+        var clone = response.clone();
+        caches.open(CACHE_NAME).then(function (cache) { cache.put(event.request, clone); });
+      }
+      return response;
+    }).catch(function () {
+      return caches.match(event.request);
     })
   );
 });

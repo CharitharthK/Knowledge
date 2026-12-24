@@ -8,6 +8,8 @@
   var NS = 'http://www.w3.org/2000/svg';
   var $ = function (s) { return document.querySelector(s); };
   var REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var initMapLink = $('#mapLink');
+  if (initMapLink) initMapLink.href = 'hub.html?topic=' + encodeURIComponent(TOPIC);
 
   Promise.all([
     fetch('data/stories/' + TOPIC + '.json', { cache: 'no-cache' }).then(function (r) {
